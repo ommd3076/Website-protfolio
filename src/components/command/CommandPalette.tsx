@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { Kbd } from "../boardui/Kbd";
 
@@ -14,8 +14,11 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
   const [query, setQuery] = useState("");
   const [selectedIndex, setSelectedIndex] = useState(0);
   const navigate = useNavigate();
+  const listboxId = useId();
+  const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
-  const items: CommandItem[] = [
+  const items: CommandItem[] = useMemo(
+    () => [
     {
       id: "nav-home",
       label: "Navigate to Home (/)",
@@ -108,21 +111,30 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
       category: "Actions",
       shortcut: "E",
       onSelect: () => {
-        if (navigator.clipboard) {
-          void navigator.clipboard.writeText("ommd3076@gmail.com");
+        if (navigator.clipboard?.writeText) {
+          void navigator.clipboard.writeText("ommd3076@gmail.com").catch(() => undefined);
         }
         onClose();
       },
     },
-  ];
+    ],
+    [navigate, onClose],
+  );
 
-  const filteredItems = items.filter((item) =>
-    item.label.toLowerCase().includes(query.toLowerCase()),
+  const filteredItems = useMemo(
+    () =>
+      items.filter((item) => item.label.toLowerCase().includes(query.toLowerCase())),
+    [items, query],
   );
 
   useEffect(() => {
     setSelectedIndex(0);
   }, [query]);
+
+  useEffect(() => {
+    if (!isOpen || filteredItems.length === 0) return;
+    optionRefs.current[selectedIndex]?.scrollIntoView({ block: "nearest" });
+  }, [isOpen, selectedIndex, filteredItems.length]);
 
   useEffect(() => {
     if (!isOpen) {
@@ -135,10 +147,12 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
         onClose();
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
-        setSelectedIndex((prev) => (prev + 1) % (filteredItems.length || 1));
+        if (filteredItems.length === 0) return;
+        setSelectedIndex((prev) => (prev + 1) % filteredItems.length);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        setSelectedIndex((prev) => (prev - 1 + filteredItems.length) % (filteredItems.length || 1));
+        if (filteredItems.length === 0) return;
+        setSelectedIndex((prev) => (prev - 1 + filteredItems.length) % filteredItems.length);
       } else if (e.key === "Enter") {
         e.preventDefault();
         if (filteredItems[selectedIndex]) {
@@ -152,6 +166,9 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
   }, [isOpen, filteredItems, selectedIndex, onClose]);
 
   if (!isOpen) return null;
+
+  const activeItem = filteredItems[selectedIndex];
+  const activeOptionId = activeItem ? `${listboxId}-${activeItem.id}` : undefined;
 
   return (
     <div
@@ -169,6 +186,12 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
           <span className="font-mono text-sm text-neutral-500 mr-2">⌘</span>
           <input
             type="text"
+            role="combobox"
+            aria-label="Search commands"
+            aria-autocomplete="list"
+            aria-expanded={filteredItems.length > 0}
+            aria-controls={listboxId}
+            aria-activedescendant={activeOptionId}
             autoFocus
             placeholder="Type a command, route, or project name..."
             value={query}
@@ -184,7 +207,12 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
           </button>
         </div>
 
-        <div className="max-h-80 overflow-y-auto py-2">
+        <div
+          id={listboxId}
+          role="listbox"
+          aria-label="Command options"
+          className="max-h-80 overflow-y-auto py-2"
+        >
           {filteredItems.length === 0 ? (
             <div className="p-4 text-center font-mono text-xs text-neutral-500">
               No matching commands or routes found.
@@ -193,7 +221,13 @@ export function CommandPalette({ isOpen, onClose }: { isOpen: boolean; onClose: 
             filteredItems.map((item, idx) => (
               <button
                 key={item.id}
+                id={`${listboxId}-${item.id}`}
+                ref={(el) => {
+                  optionRefs.current[idx] = el;
+                }}
                 type="button"
+                role="option"
+                aria-selected={idx === selectedIndex}
                 onClick={item.onSelect}
                 onMouseEnter={() => setSelectedIndex(idx)}
                 className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left font-mono text-xs transition-colors ${
